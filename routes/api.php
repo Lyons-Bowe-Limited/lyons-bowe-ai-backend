@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Internal\MyWorkEnquiryController;
 use App\Http\Controllers\Api\V1\Internal\StaffNotificationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\StaffAuthController;
+use App\Http\Controllers\StaffBroadcastAuthController;
 use App\Http\Controllers\StaffInvitationController;
 use App\Http\Controllers\StaffManagementController;
 use App\Http\Controllers\StaffRoleController;
@@ -84,6 +85,8 @@ Route::post(
 Route::prefix('staff')
     ->middleware(['auth:staff_sanctum', 'staff.active'])
     ->group(function () {
+
+        Route::post('/broadcasting/auth', StaffBroadcastAuthController::class)->name('staff.broadcasting.auth');
 
         Route::prefix('enquiries')->group(function () {
             Route::get('/', [InternalEnquiryController::class, 'index'])->middleware('staff.permission:enquiries.view');

@@ -15,7 +15,10 @@ jobs:
     steps:
       - name: Deploy to Production
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          REVERB_ENABLED: ${{ vars.PROD_REVERB_ENABLED }}
         with:
+          envs: REVERB_ENABLED
           host: ${{ secrets.PROD_HOST }}
           username: root
           key: ${{ secrets.PROD_SSH_KEY }}
@@ -37,6 +40,11 @@ jobs:
             php artisan route:cache
 
             php artisan migrate --force
+
+            # Enable after credentials, proxy and Supervisor are provisioned.
+            if [ "$REVERB_ENABLED" = "true" ]; then
+              php artisan reverb:restart
+            fi
 
             sudo systemctl restart php*-fpm
 
@@ -143,7 +151,10 @@ jobs:
     steps:
       - name: Deploy to Staging
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          REVERB_ENABLED: ${{ vars.STAGING_REVERB_ENABLED }}
         with:
+          envs: REVERB_ENABLED
           host: ${{ secrets.STAGING_HOST }}
           username: root
           key: ${{ secrets.STAGING_SSH_KEY }}
@@ -165,6 +176,11 @@ jobs:
             php artisan route:cache
 
             php artisan migrate --force
+
+            # Enable after credentials, proxy and Supervisor are provisioned.
+            if [ "$REVERB_ENABLED" = "true" ]; then
+              php artisan reverb:restart
+            fi
 
             sudo systemctl restart php*-fpm
 
