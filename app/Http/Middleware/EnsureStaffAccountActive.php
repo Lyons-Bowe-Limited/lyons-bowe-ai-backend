@@ -25,6 +25,14 @@ class EnsureStaffAccountActive
             return new JsonResponse(['message' => 'Staff account is not active.'], 403);
         }
 
+        $response = $next($request);
+
+        // Polling and automatic websocket reconnects are not user activity.
+        if ($request->isMethodSafe() || $request->routeIs('staff.broadcasting.auth')
+            || ! $response->isSuccessful()) {
+            return $response;
+        }
+
         $activeAt = now();
         $cutoff = $activeAt->copy()->subMinutes(5);
 
@@ -41,6 +49,6 @@ class EnsureStaffAccountActive
             }
         }
 
-        return $next($request);
+        return $response;
     }
 }

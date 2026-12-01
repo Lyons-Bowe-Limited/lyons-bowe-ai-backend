@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\StaffRole;
 use App\Models\StaffUser;
 use App\Models\User;
+use App\Services\StaffAuthorisationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -48,8 +50,7 @@ class StaffActivityTest extends TestCase
         $this->travelTo(now()->startOfSecond());
         $staff = $this->staff();
         $updatedAt = $staff->updated_at;
-        $this->actingAs($staff, 'staff_sanctum')->getJson('/api/staff/auth/me')->assertOk()
-            ->assertJsonPath('staff.last_active_at', now()->toISOString());
+        $this->actingAs($staff, 'staff_sanctum')->patchJson('/api/staff/notifications/read-all')->assertOk();
         $firstActivity = $staff->fresh()->last_active_at;
         $this->assertTrue($firstActivity->equalTo(now()));
 
@@ -60,14 +61,14 @@ class StaffActivityTest extends TestCase
             }
         });
         $this->travel(4)->minutes();
-        $this->getJson('/api/staff/auth/me')->assertOk();
+        $this->patchJson('/api/staff/notifications/read-all')->assertOk();
         $this->travel(1)->minutes();
-        $this->getJson('/api/staff/auth/me')->assertOk();
+        $this->patchJson('/api/staff/notifications/read-all')->assertOk();
         $this->assertCount(0, $writes);
         $this->assertTrue($staff->fresh()->last_active_at->equalTo($firstActivity));
 
         $this->travel(1)->seconds();
-        $this->getJson('/api/staff/auth/me')->assertOk();
+        $this->patchJson('/api/staff/notifications/read-all')->assertOk();
         $this->assertCount(1, $writes);
         $this->assertTrue($staff->fresh()->last_active_at->equalTo(now()));
         $this->assertTrue($staff->fresh()->updated_at->equalTo($updatedAt));
@@ -87,6 +88,78 @@ class StaffActivityTest extends TestCase
             $blocked = $this->staff($attributes);
             $this->actingAs($blocked, 'staff_sanctum')->getJson('/api/staff/auth/me')->assertForbidden();
             $this->assertNull($blocked->fresh()->last_active_at);
+        }
+    }
+
+    public function test_failed_actions_do_not_refresh_activity(): void
+    {
+        $staff = $this->staff();
+        $member = $this->staff();
+        $this->actingAs($staff, 'staff_sanctum')
+            ->patchJson('/api/staff/users/'.$member->id.'/deactivate', [])
+            ->assertUnprocessable();
+        $this->assertNull($staff->fresh()->last_active_at);
+    }
+
+    public function test_background_requests_do_not_refresh_activity(): void
+    {
+        config([
+            'broadcasting.connections.reverb.key' => 'test-key',
+            'broadcasting.connections.reverb.secret' => 'test-secret',
+            'broadcasting.connections.reverb.app_id' => 'test-app',
+        ]);
+        Broadcast::purge('reverb');
+        require base_path('routes/channels.php');
+        $this->travelTo(now()->startOfSecond());
+        $staff = $this->staff();
+        $this->actingAs($staff, 'staff_sanctum');
+
+        foreach ([null, now()->subMinutes(6)] as $lastActiveAt) {
+            $staff->forceFill(['last_active_at' => $lastActiveAt])->save();
+            foreach (['/api/staff/auth/me', '/api/staff/users', '/api/staff/users/counts',
+                '/api/staff/notifications', '/api/staff/notifications/unread-count',
+                '/api/staff/enquiries', '/api/staff/enquiries/counts',
+                '/api/staff/my-work/enquiries', '/api/staff/my-work/counts'] as $url) {
+                $this->getJson($url)->assertOk();
+                $this->assertEquals($lastActiveAt, $staff->fresh()->last_active_at);
+            }
+            $this->postJson('/api/staff/broadcasting/auth', [
+                'socket_id' => '123.456', 'channel_name' => 'private-staff.'.$staff->id,
+            ])->assertOk();
+            $this->assertEquals($lastActiveAt, $staff->fresh()->last_active_at);
+        }
+    }
+
+    public function test_list_and_detail_compute_current_activity_without_changing_account_state(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $admin = $this->staff();
+        $this->actingAs($admin, 'staff_sanctum');
+
+        foreach ([
+            ['active', null, false],
+            ['active', now(), true],
+            ['active', now()->subMinutes(4), true],
+            ['active', now()->subMinutes(5), true],
+            ['active', now()->subMinutes(5)->subSecond(), false],
+            ['active', now()->addSecond(), false],
+            ['pending', now(), false],
+            ['deactivated', now(), false],
+        ] as [$status, $lastActiveAt, $expected]) {
+            $member = $this->staff(['status' => $status]);
+            $member->forceFill(['last_active_at' => $lastActiveAt])->save();
+            $before = $member->fresh()->getAttributes();
+            $permissions = app(StaffAuthorisationService::class)->permissions($member)->all();
+            $this->getJson('/api/staff/users/'.$member->id)->assertOk()
+                ->assertJsonPath('staff.is_active_now', $expected)
+                ->assertJsonPath('staff.status', $status)
+                ->assertJsonPath('staff.permissions', $permissions);
+            $this->getJson('/api/staff/users?search='.$member->email)->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.is_active_now', $expected)
+                ->assertJsonPath('data.0.status', $status)
+                ->assertJsonPath('data.0.permissions', $permissions);
+            $this->assertSame($before, $member->fresh()->getAttributes());
         }
     }
 
