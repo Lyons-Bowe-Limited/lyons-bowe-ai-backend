@@ -13,9 +13,11 @@ use Illuminate\Support\Str;
 use Laravel\Reverb\Connection;
 use Laravel\Reverb\Contracts\ApplicationProvider;
 use Laravel\Reverb\Contracts\WebSocketConnection;
+use Laravel\Reverb\Protocols\Pusher\Contracts\ChannelManager;
 use Laravel\Reverb\Protocols\Pusher\Server;
 use Laravel\Reverb\Servers\Reverb\Factory;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class StaffPresenceTest extends TestCase
@@ -89,6 +91,72 @@ class StaffPresenceTest extends TestCase
         $this->requestAs($managerToken)->getJson('/api/staff/users?search='.$staff->email)->assertOk()
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.is_active_now', $active);
         $this->getJson('/api/staff/users/'.$staff->id)->assertOk()->assertJsonPath('staff.is_active_now', $active);
+    }
+
+    public static function staffRoles(): array
+    {
+        return [
+            'Solicitor' => ['solicitor'],
+            'Basic user' => ['basic'],
+            'Super Admin' => ['super_admin'],
+        ];
+    }
+
+    #[DataProvider('staffRoles')]
+    public function test_individual_presence_full_lifecycle_is_independent_of_role(string $role): void
+    {
+        // Exercise persisted serialization and cache locks, as used in deployment.
+        config(['cache.default' => 'database']);
+        $manager = $this->staff('enquiry_team_manager');
+        $managerToken = $manager->createToken('dashboard')->plainTextToken;
+        $staff = $this->staff($role);
+        $login = $this->postJson('/api/staff/auth/login', [
+            'email' => $staff->email, 'password' => 'StrongPassword!42',
+        ])->assertOk()->assertJsonPath('staff.is_active_now', false);
+        $token = $login->json('access_token');
+        $socket = $this->socket();
+        $channel = 'private-staff-presence.'.$staff->id;
+        if ($role !== 'super_admin') {
+            $this->requestAs($token)->postJson('/api/staff/broadcasting/auth', [
+                'socket_id' => $socket->id(), 'channel_name' => 'private-staff-presence-managers',
+            ])->assertForbidden();
+        }
+        $this->subscribe($socket, $token, $channel);
+        $this->assertTrue(app(ChannelManager::class)->for($socket->app())->find($channel)->subscribed($socket));
+        $association = app(StaffPresence::class)->authorization($socket->id(), $channel);
+        $this->assertSame($staff->id, $association['staff_id']);
+        $this->assertSame($staff->id, app(StaffPresence::class)->validSession($association)->id);
+        $acknowledgements = array_filter($this->messages, fn ($message) => $message['event'] === 'pusher_internal:subscription_succeeded'
+            && ($message['channel'] ?? null) === $channel);
+        $this->assertNotEmpty($acknowledgements);
+        $this->assertListed($managerToken, $staff, true);
+        $this->requestAs($token)->getJson('/api/staff/auth/me')->assertOk()
+            ->assertJsonPath('staff.is_active_now', true);
+
+        // Renew for longer than both the association TTL and old inactivity threshold.
+        for ($i = 0; $i < 125; $i++) {
+            $this->travel(5)->seconds();
+            app(Server::class)->message($socket, json_encode(['event' => 'pusher:pong']));
+            app(StaffPresenceMonitor::class)->tick();
+        }
+        $this->assertListed($managerToken, $staff, true);
+
+        app(Server::class)->close($socket);
+        app(StaffPresenceMonitor::class)->tick();
+        $this->travel(16)->seconds();
+        app(StaffPresenceMonitor::class)->tick();
+        $this->assertListed($managerToken, $staff, false);
+
+        $otherToken = $staff->createToken('second-device')->plainTextToken;
+        foreach ([$token, $token, $otherToken] as $sessionToken) {
+            $this->subscribe($this->socket(), $sessionToken, $channel);
+        }
+        $this->requestAs($token)->postJson('/api/staff/auth/logout')->assertOk();
+        app(StaffPresenceMonitor::class)->tick();
+        $this->assertListed($managerToken, $staff, true);
+        $this->requestAs($otherToken)->postJson('/api/staff/auth/logout')->assertOk();
+        app(StaffPresenceMonitor::class)->tick();
+        $this->assertListed($managerToken, $staff, false);
     }
 
     public function test_idle_connected_staff_remain_active_and_last_activity_is_historical(): void
