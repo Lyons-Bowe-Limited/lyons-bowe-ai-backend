@@ -14,6 +14,7 @@ jobs:
 
     steps:
       - name: Deploy to Production
+        id: deploy
         uses: appleboy/ssh-action@v1.0.3
         env:
           REVERB_ENABLED: ${{ vars.PROD_REVERB_ENABLED }}
@@ -51,97 +52,69 @@ jobs:
             echo "Production deploy complete"
 
       - name: Notify Teams (Production Success)
-        if: success()
+        if: ${{ success() && steps.deploy.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          COMMIT_REPOSITORY: ${{ github.repository }}
+          COMMIT_ACTOR: ${{ github.actor }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_SHA: ${{ github.sha }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_PROD }}
         run: |
-          curl -i -X POST \
-            -H "Content-Type: application/json" \
-            -d '{
-              "type": "AdaptiveCard",
-              "version": "1.4",
-              "body": [
-                {
-                  "type": "TextBlock",
-                  "text": "PROD BACKEND • Deployment Successful",
-                  "weight": "Bolder",
-                  "size": "Large"
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Repository: ${{ github.repository }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Branch: main",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Triggered by: ${{ github.actor }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Commit: ${{ github.event.head_commit.message }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "URL: https://github.com/${{ github.repository }}/commit/${{ github.sha }}",
-                  "wrap": true
-                }
+          payload_file=$(mktemp)
+          trap 'rm -f "$payload_file"' EXIT
+          jq -n '
+            {
+              type: "AdaptiveCard",
+              version: "1.4",
+              body: [
+                {type: "TextBlock", text: "PROD BACKEND • Deployment Successful", weight: "Bolder", size: "Large"},
+                {type: "TextBlock", text: ("Repository: " + env.COMMIT_REPOSITORY), wrap: true},
+                {type: "TextBlock", text: "Branch: main", wrap: true},
+                {type: "TextBlock", text: ("Triggered by: " + env.COMMIT_ACTOR), wrap: true},
+                {type: "TextBlock", text: ("Commit: " + env.COMMIT_MESSAGE), wrap: true},
+                {type: "TextBlock", text: ("URL: https://github.com/" + env.COMMIT_REPOSITORY + "/commit/" + env.COMMIT_SHA), wrap: true}
               ]
-            }' \
-            "${{ secrets.TEAMS_WEBHOOK_PROD }}"
+            }
+          ' > "$payload_file"
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            -H "Content-Type: application/json" \
+            --data-binary "@$payload_file" \
+            --output /dev/null \
+            "$TEAMS_WEBHOOK_URL"
 
       - name: Notify Teams (Production Failure)
-        if: failure()
+        if: ${{ failure() && steps.deploy.outcome == 'failure' }}
+        continue-on-error: true
+        env:
+          COMMIT_REPOSITORY: ${{ github.repository }}
+          COMMIT_ACTOR: ${{ github.actor }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_SHA: ${{ github.sha }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_PROD }}
         run: |
-          curl -i -X POST \
-            -H "Content-Type: application/json" \
-            -d '{
-              "type": "AdaptiveCard",
-              "version": "1.4",
-              "body": [
-                {
-                  "type": "TextBlock",
-                  "text": "PROD BACKEND • Deployment Failed",
-                  "weight": "Bolder",
-                  "size": "Large"
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Repository: ${{ github.repository }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Branch: main",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Triggered by: ${{ github.actor }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Commit: ${{ github.event.head_commit.message }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Check GitHub Actions logs.",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "URL: https://github.com/${{ github.repository }}/commit/${{ github.sha }}",
-                  "wrap": true
-                }
+          payload_file=$(mktemp)
+          trap 'rm -f "$payload_file"' EXIT
+          jq -n '
+            {
+              type: "AdaptiveCard",
+              version: "1.4",
+              body: [
+                {type: "TextBlock", text: "PROD BACKEND • Deployment Failed", weight: "Bolder", size: "Large"},
+                {type: "TextBlock", text: ("Repository: " + env.COMMIT_REPOSITORY), wrap: true},
+                {type: "TextBlock", text: "Branch: main", wrap: true},
+                {type: "TextBlock", text: ("Triggered by: " + env.COMMIT_ACTOR), wrap: true},
+                {type: "TextBlock", text: ("Commit: " + env.COMMIT_MESSAGE), wrap: true},
+                {type: "TextBlock", text: "Check GitHub Actions logs.", wrap: true},
+                {type: "TextBlock", text: ("URL: https://github.com/" + env.COMMIT_REPOSITORY + "/commit/" + env.COMMIT_SHA), wrap: true}
               ]
-            }' \
-            "${{ secrets.TEAMS_WEBHOOK_PROD }}"
+            }
+          ' > "$payload_file"
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            -H "Content-Type: application/json" \
+            --data-binary "@$payload_file" \
+            --output /dev/null \
+            "$TEAMS_WEBHOOK_URL"
 
   deploy-staging:
     name: Deploy to Staging
@@ -150,6 +123,7 @@ jobs:
 
     steps:
       - name: Deploy to Staging
+        id: deploy
         uses: appleboy/ssh-action@v1.0.3
         env:
           REVERB_ENABLED: ${{ vars.STAGING_REVERB_ENABLED }}
@@ -187,94 +161,66 @@ jobs:
             echo "Staging deploy complete"
 
       - name: Notify Teams (Staging Success)
-        if: success()
+        if: ${{ success() && steps.deploy.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          COMMIT_REPOSITORY: ${{ github.repository }}
+          COMMIT_ACTOR: ${{ github.actor }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_SHA: ${{ github.sha }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_STAGING }}
         run: |
-          curl -i -X POST \
-            -H "Content-Type: application/json" \
-            -d '{
-              "type": "AdaptiveCard",
-              "version": "1.4",
-              "body": [
-                {
-                  "type": "TextBlock",
-                  "text": "STAGING BACKEND • Deployment Successful",
-                  "weight": "Bolder",
-                  "size": "Large"
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Repository: ${{ github.repository }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Branch: develop",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Triggered by: ${{ github.actor }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Commit: ${{ github.event.head_commit.message }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "URL: https://github.com/${{ github.repository }}/commit/${{ github.sha }}",
-                  "wrap": true
-                }
+          payload_file=$(mktemp)
+          trap 'rm -f "$payload_file"' EXIT
+          jq -n '
+            {
+              type: "AdaptiveCard",
+              version: "1.4",
+              body: [
+                {type: "TextBlock", text: "STAGING BACKEND • Deployment Successful", weight: "Bolder", size: "Large"},
+                {type: "TextBlock", text: ("Repository: " + env.COMMIT_REPOSITORY), wrap: true},
+                {type: "TextBlock", text: "Branch: develop", wrap: true},
+                {type: "TextBlock", text: ("Triggered by: " + env.COMMIT_ACTOR), wrap: true},
+                {type: "TextBlock", text: ("Commit: " + env.COMMIT_MESSAGE), wrap: true},
+                {type: "TextBlock", text: ("URL: https://github.com/" + env.COMMIT_REPOSITORY + "/commit/" + env.COMMIT_SHA), wrap: true}
               ]
-            }' \
-            "${{ secrets.TEAMS_WEBHOOK_STAGING }}"
+            }
+          ' > "$payload_file"
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            -H "Content-Type: application/json" \
+            --data-binary "@$payload_file" \
+            --output /dev/null \
+            "$TEAMS_WEBHOOK_URL"
 
       - name: Notify Teams (Staging Failure)
-        if: failure()
+        if: ${{ failure() && steps.deploy.outcome == 'failure' }}
+        continue-on-error: true
+        env:
+          COMMIT_REPOSITORY: ${{ github.repository }}
+          COMMIT_ACTOR: ${{ github.actor }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_SHA: ${{ github.sha }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_STAGING }}
         run: |
-          curl -i -X POST \
-            -H "Content-Type: application/json" \
-            -d '{
-              "type": "AdaptiveCard",
-              "version": "1.4",
-              "body": [
-                {
-                  "type": "TextBlock",
-                  "text": "STAGING BACKEND • Deployment Failed",
-                  "weight": "Bolder",
-                  "size": "Large"
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Repository: ${{ github.repository }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Branch: develop",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Triggered by: ${{ github.actor }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Commit: ${{ github.event.head_commit.message }}",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "Check GitHub Actions logs.",
-                  "wrap": true
-                },
-                {
-                  "type": "TextBlock",
-                  "text": "URL: https://github.com/${{ github.repository }}/commit/${{ github.sha }}",
-                  "wrap": true
-                }
+          payload_file=$(mktemp)
+          trap 'rm -f "$payload_file"' EXIT
+          jq -n '
+            {
+              type: "AdaptiveCard",
+              version: "1.4",
+              body: [
+                {type: "TextBlock", text: "STAGING BACKEND • Deployment Failed", weight: "Bolder", size: "Large"},
+                {type: "TextBlock", text: ("Repository: " + env.COMMIT_REPOSITORY), wrap: true},
+                {type: "TextBlock", text: "Branch: develop", wrap: true},
+                {type: "TextBlock", text: ("Triggered by: " + env.COMMIT_ACTOR), wrap: true},
+                {type: "TextBlock", text: ("Commit: " + env.COMMIT_MESSAGE), wrap: true},
+                {type: "TextBlock", text: "Check GitHub Actions logs.", wrap: true},
+                {type: "TextBlock", text: ("URL: https://github.com/" + env.COMMIT_REPOSITORY + "/commit/" + env.COMMIT_SHA), wrap: true}
               ]
-            }' \
-            "${{ secrets.TEAMS_WEBHOOK_STAGING }}"
+            }
+          ' > "$payload_file"
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            -H "Content-Type: application/json" \
+            --data-binary "@$payload_file" \
+            --output /dev/null \
+            "$TEAMS_WEBHOOK_URL"
