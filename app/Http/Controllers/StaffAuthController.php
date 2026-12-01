@@ -26,7 +26,8 @@ class StaffAuthController extends Controller
             ], 422);
         }
 
-        $staffUser->forceFill(['last_login_at' => now()])->save();
+        $loggedInAt = now();
+        $staffUser->forceFill(['last_login_at' => $loggedInAt, 'last_active_at' => $loggedInAt])->save();
         $token = $staffUser->createToken('staff-dashboard')->plainTextToken;
 
         StaffAuditLog::create([
@@ -70,6 +71,10 @@ class StaffAuthController extends Controller
         ]);
 
         $staffUser->currentAccessToken()?->delete();
+
+        // End presence without changing the account status or its update timestamp.
+        StaffUser::query()->whereKey($staffUser->id)->toBase()->update(['last_active_at' => null]);
+        $staffUser->setAttribute('last_active_at', null);
 
         return response()->json([
             'message' => 'Successfully logged out.',

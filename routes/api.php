@@ -39,7 +39,7 @@ Route::prefix('staff/auth')
     ->middleware(['auth:staff_sanctum', 'staff.active'])
     ->group(function () {
         Route::get('/me', [StaffAuthController::class, 'me']);
-        Route::post('/logout', [StaffAuthController::class, 'logout']);
+        Route::post('/logout', [StaffAuthController::class, 'logout'])->name('staff.auth.logout');
     });
 
 /*

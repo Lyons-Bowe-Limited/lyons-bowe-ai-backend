@@ -28,7 +28,7 @@ class EnsureStaffAccountActive
         $response = $next($request);
 
         // Polling and automatic websocket reconnects are not user activity.
-        if ($request->isMethodSafe() || $request->routeIs('staff.broadcasting.auth')
+        if ($request->isMethodSafe() || $request->routeIs('staff.broadcasting.auth', 'staff.auth.logout')
             || ! $response->isSuccessful()) {
             return $response;
         }

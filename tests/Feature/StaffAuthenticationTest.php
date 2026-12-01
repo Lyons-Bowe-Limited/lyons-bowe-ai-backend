@@ -122,7 +122,7 @@ class StaffAuthenticationTest extends TestCase
                 'status' => StaffUser::STATUS_ACTIVE,
                 'last_login_at' => $staffUser->fresh()->last_login_at?->toISOString(),
                 'last_active_at' => $staffUser->fresh()->last_active_at?->toISOString(),
-                'is_active_now' => false,
+                'is_active_now' => true,
                 'activated_at' => $staffUser->activated_at?->toISOString(),
                 'created_at' => $staffUser->created_at?->toISOString(),
                 'office_access' => null,
