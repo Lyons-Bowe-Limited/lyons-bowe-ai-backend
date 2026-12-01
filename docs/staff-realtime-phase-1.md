@@ -1,5 +1,9 @@
 # Staff realtime infrastructure — Phase 1
 
+This document describes the original infrastructure. [Staff presence](staff-presence.md)
+extends authorization with dedicated dashboard presence and manager channels,
+adds status events, and revalidates those subscriptions during the connection lifecycle.
+
 Implemented on `develop` using PHP 8.3.22, Laravel 13.33.0 and Reverb 1.14.0
 (`^1.14`). Reverb supports Illuminate 12/13 and PHP 8.2+, compatible with this
 project's PHP ^8.3 requirement.

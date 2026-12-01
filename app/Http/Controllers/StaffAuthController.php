@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Staff\StaffLoginRequest;
 use App\Http\Resources\StaffUserResource;
 use App\Models\StaffUser;
+use App\Services\Presence\StaffPresence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -70,11 +71,11 @@ class StaffAuthController extends Controller
             ],
         ]);
 
-        $staffUser->currentAccessToken()?->delete();
-
-        // End presence without changing the account status or its update timestamp.
-        StaffUser::query()->whereKey($staffUser->id)->toBase()->update(['last_active_at' => null]);
-        $staffUser->setAttribute('last_active_at', null);
+        $token = $staffUser->currentAccessToken();
+        $token?->delete();
+        if ($token?->getKey()) {
+            app(StaffPresence::class)->forgetToken($token->getKey());
+        }
 
         return response()->json([
             'message' => 'Successfully logged out.',

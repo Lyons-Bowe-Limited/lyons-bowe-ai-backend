@@ -47,56 +47,6 @@ class StaffActivityTest extends TestCase
         $this->assertTrue($staff->fresh()->last_active_at->equalTo($loginAt));
     }
 
-    public function test_login_and_logout_are_reflected_in_actual_staff_api_responses(): void
-    {
-        $this->travelTo(now()->startOfSecond());
-        $admin = $this->staff();
-        $adminToken = $admin->createToken('staff-dashboard')->plainTextToken;
-
-        foreach ([0, 6] as $minutesBeforeLogout) {
-            $staff = $this->staff();
-            if ($minutesBeforeLogout === 6) {
-                $staff->forceFill(['last_active_at' => now()->subMinutes(10)])->save();
-            }
-            $this->app['auth']->forgetGuards();
-            $login = $this->withHeader('Authorization', '')->postJson('/api/staff/auth/login', [
-                'email' => $staff->email, 'password' => 'StrongPassword!42',
-            ])->assertOk()->assertJsonPath('staff.is_active_now', true)
-                ->assertJsonPath('staff.last_active_at', now()->toISOString());
-            $staffToken = $login->json('access_token');
-            $loginAt = now()->copy();
-
-            $this->app['auth']->forgetGuards();
-            $this->withToken($adminToken)->getJson('/api/staff/users?search='.$staff->email)
-                ->assertOk()->assertJsonCount(1, 'data')
-                ->assertJsonPath('data.0.is_active_now', true)
-                ->assertJsonPath('data.0.last_active_at', $loginAt->toISOString());
-            $this->getJson('/api/staff/users/'.$staff->id)->assertOk()
-                ->assertJsonPath('staff.is_active_now', true);
-
-            $updatedAt = $staff->fresh()->updated_at;
-            $this->travel($minutesBeforeLogout)->minutes();
-            $this->app['auth']->forgetGuards();
-            $this->withToken($staffToken)->postJson('/api/staff/auth/logout')->assertOk()
-                ->assertExactJson(['message' => 'Successfully logged out.']);
-            $this->assertNull($staff->fresh()->last_active_at);
-            $this->assertTrue($staff->fresh()->updated_at->equalTo($updatedAt));
-            $this->assertTrue($staff->fresh()->last_login_at->equalTo($loginAt));
-
-            $this->app['auth']->forgetGuards();
-            $this->withToken($adminToken)->getJson('/api/staff/users?search='.$staff->email)
-                ->assertOk()->assertJsonCount(1, 'data')
-                ->assertJsonPath('data.0.is_active_now', false)
-                ->assertJsonPath('data.0.last_active_at', null)
-                ->assertJsonPath('data.0.status', StaffUser::STATUS_ACTIVE);
-            $this->getJson('/api/staff/users/'.$staff->id)->assertOk()
-                ->assertJsonPath('staff.is_active_now', false);
-
-            $this->app['auth']->forgetGuards();
-            $this->withToken($staffToken)->getJson('/api/staff/auth/me')->assertUnauthorized();
-        }
-    }
-
     public function test_staff_activity_is_throttled_and_does_not_change_account_update_or_login_time(): void
     {
         $this->travelTo(now()->startOfSecond());
@@ -190,9 +140,9 @@ class StaffActivityTest extends TestCase
 
         foreach ([
             ['active', null, false],
-            ['active', now(), true],
-            ['active', now()->subMinutes(4), true],
-            ['active', now()->subMinutes(5), true],
+            ['active', now(), false],
+            ['active', now()->subMinutes(4), false],
+            ['active', now()->subMinutes(5), false],
             ['active', now()->subMinutes(5)->subSecond(), false],
             ['active', now()->addSecond(), false],
             ['pending', now(), false],
