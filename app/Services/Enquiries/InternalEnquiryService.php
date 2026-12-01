@@ -4,9 +4,12 @@ namespace App\Services\Enquiries;
 
 use App\Enums\PracticeArea;
 use App\Models\Enquiry;
+use App\Models\StaffAssignmentEmail;
 use App\Models\StaffNotification;
 use App\Models\StaffUser;
+use App\Services\StaffAssignmentEmailDispatcher;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class InternalEnquiryService
@@ -39,6 +42,19 @@ class InternalEnquiryService
                     'message' => sprintf('Enquiry %s for %s was assigned to you.', $enquiry->reference, $enquiry->client_name ?? 'a client'),
                     'enquiry_id' => $enquiry->id,
                 ]);
+                // Store only safe assignment metadata, independently of bell state.
+                $delivery = StaffAssignmentEmail::create([
+                    'staff_user_id' => $staffId,
+                    'assignment' => [
+                        'reference' => $enquiry->reference,
+                        'practice_area' => Str::headline($enquiry->practice_area),
+                        'matter_type' => $enquiry->matter_type ? Str::headline($enquiry->matter_type) : 'Unclassified',
+                        'priority' => Str::headline($enquiry->priority ?? 'normal'),
+                        'assigned_by' => trim($actor->first_name.' '.$actor->last_name),
+                        'assigned_at' => now()->format('j F Y, H:i T'),
+                    ],
+                ]);
+                DB::afterCommit(fn () => app(StaffAssignmentEmailDispatcher::class)->dispatch($delivery->id));
             }
 
             return $enquiry;

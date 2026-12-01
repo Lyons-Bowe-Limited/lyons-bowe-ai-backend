@@ -42,6 +42,10 @@ jobs:
 
             php artisan migrate --force
 
+            # Assignment emails require the dedicated supervised database worker.
+            sudo supervisorctl status lyons-bowe-queue | grep -q RUNNING
+            php artisan queue:restart
+
             # Enable after credentials, proxy and Supervisor are provisioned.
             if [ "$REVERB_ENABLED" = "true" ]; then
               php artisan reverb:restart
@@ -150,6 +154,10 @@ jobs:
             php artisan route:cache
 
             php artisan migrate --force
+
+            # Assignment emails require the dedicated supervised database worker.
+            sudo supervisorctl status lyons-bowe-queue | grep -q RUNNING
+            php artisan queue:restart
 
             # Enable after credentials, proxy and Supervisor are provisioned.
             if [ "$REVERB_ENABLED" = "true" ]; then

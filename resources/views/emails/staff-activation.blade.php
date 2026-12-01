@@ -6,6 +6,9 @@
     <title>Activate your Lyons Bowe staff account</title>
 </head>
 <body style="font-family: Arial, sans-serif; color: #222; line-height: 1.6;">
+    <table width="100%" role="presentation" cellpadding="0" cellspacing="0">
+        @include('emails.partials.brand-header', ['url' => config('app.url')])
+    </table>
     <p>Hello {{ $firstName }},</p>
     <p>An internal Lyons Bowe dashboard account has been created for you.</p>
     <p>Please use the button below to activate your account and set your password.</p>
